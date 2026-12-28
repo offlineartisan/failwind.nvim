@@ -1,0 +1,30 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub slice-bytes : List ℕ → ℕ → ℕ → List ℕ
+slice-bytes buf off len = take len (drop off buf)
+
+abbrev pub next-state : ℕ → ℕ → ℕ
+next-state st b =
+    cond (eqb st 0)
+        (cond (eqb b 39) 1 (cond (eqb b 34) 2 0))
+        (cond (eqb st 1)
+            (cond (eqb b 39) 0 1)
+            (cond (eqb b 34) 0 2))
+
+abbrev pub step-bytes : ℕ → ℕ → List ℕ → List ℕ
+step-bytes st b repl =
+    cond (eqb st 0)
+        [ b ]
+        (cond (eqb b 123) repl [ b ])
+
+abbrev pub escape-from : ℕ → List ℕ → List ℕ → ℕ → ℕ → List ℕ
+escape-from _ _ _ _ zero = []
+escape-from st src repl i (suc rem) =
+    step-bytes st (get_or src i 0) repl
+    ++ escape-from (next-state st (get_or src i 0)) src repl (suc i) rem
+
+abbrev pub escape-line : List ℕ → List ℕ → List ℕ
+escape-line src repl = escape-from 0 src repl 0 (length src)

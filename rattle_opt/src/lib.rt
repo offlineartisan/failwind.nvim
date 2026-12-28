@@ -1,0 +1,45 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for verified `failwind.nvim` baseline (`failwind_base`) and
+//! optimized fast-path + chunked-slice (`failwind_opt`) brace-escaping kernels.
+
+ghost { from Rattle.failwind_base.specs use escape-line as escape_line };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn failwind_rattle_escape_line_base(
+    src: &[u8],
+    repl: &[u8],
+    out: &mut [u8],
+) -> usize
+    requires {
+        (1 ≤ length repl.now)
+        × (length src.now * length repl.now ≤ length out.old)
+    }
+    ensures {
+        (length out.new ≡ length out.old)
+        × (result ≤ length out.new)
+        × (take result out.new ≡ escape_line src.now repl.now)
+    }
+{
+    failwind_base::escape_line_base(src, repl, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn failwind_rattle_escape_line_opt(
+    src: &[u8],
+    repl: &[u8],
+    out: &mut [u8],
+) -> usize
+    requires {
+        (1 ≤ length repl.now)
+        × (length src.now * length repl.now ≤ length out.old)
+    }
+    ensures {
+        (length out.new ≡ length out.old)
+        × (result ≤ length out.new)
+        × (take result out.new ≡ escape_line src.now repl.now)
+    }
+{
+    failwind_opt::escape_line_opt(src, repl, out)
+}

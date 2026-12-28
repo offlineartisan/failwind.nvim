@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], drop, length, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.failwind_base.specs use escape-from, escape-line, slice-bytes
+from Rattle.failwind_opt.crate.given use escape_line_opt-given, has_lbrace-given
+from Rattle.failwind_opt.specs use no-lbrace-before
+
+abbrev pub has_lbrace {𝓁} : has_lbrace-given {𝓁, _}
+has_lbrace = record {
+    loop-i = λ now.
+        (now.i ≤ length now.args.src.now)
+        × no-lbrace-before now.args.src.now now.i;
+    loop-i-measure = λ now. length now.args.src - now.i;
+}
+
+abbrev pub escape_line_opt {𝓁} : escape_line_opt-given {𝓁, _}
+escape_line_opt = record {
+    loop-i = λ now.
+        (now.chunk_start ≤ now.i)
+        × (now.i ≤ length now.args.src.now)
+        × ((now.state ≡ 0) ⊎ (now.state ≡ 1) ⊎ (now.state ≡ 2))
+        × (length now.out.old ≡ length now.args.out.old)
+        × (now.pos + (now.i - now.chunk_start) ≤ now.i * length now.args.repl.now)
+        × (take now.pos now.out.old
+            ++ slice-bytes now.args.src.now now.chunk_start (now.i - now.chunk_start)
+            ++ escape-from now.state now.args.src.now now.args.repl.now now.i (length now.args.src.now - now.i)
+            ≡ escape-line now.args.src.now now.args.repl.now);
+    loop-i-measure = λ now. length now.args.src - now.i;
+}

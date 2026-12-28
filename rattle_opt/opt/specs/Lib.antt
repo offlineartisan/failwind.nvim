@@ -1,0 +1,6 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, ℕ, ◌<◌, ◌≢◌, ◌≡◌
+from native.List use get_or
+
+abbrev pub no-lbrace-before : List ℕ → ℕ → Type 0
+no-lbrace-before src k = (j : ℕ) → j < k → get_or src j 0 ≢ 123

@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], drop, length, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.failwind_base.crate.given use copy_into_buf-given, escape_line_base-given
+from Rattle.failwind_base.specs use escape-from, escape-line, slice-bytes
+
+abbrev pub copy_into_buf {𝓁} : copy_into_buf-given {𝓁, _}
+copy_into_buf = record {
+    loop-k = λ now.
+        (now.k ≤ now.len)
+        × (length now.out.old ≡ length now.args.out.old)
+        × (take (now.pos + now.k) now.out.old
+            ≡ take now.pos now.args.out.old ++ slice-bytes now.src.now now.off now.k);
+    loop-k-measure = λ now. now.len - now.k;
+}
+
+abbrev pub escape_line_base {𝓁} : escape_line_base-given {𝓁, _}
+escape_line_base = record {
+    loop-i = λ now.
+        (now.i ≤ length now.args.src.now)
+        × ((now.state ≡ 0) ⊎ (now.state ≡ 1) ⊎ (now.state ≡ 2))
+        × (length now.out.old ≡ length now.args.out.old)
+        × (now.pos ≤ now.i * length now.args.repl.now)
+        × (take now.pos now.out.old
+            ++ escape-from now.state now.args.src.now now.args.repl.now now.i (length now.args.src.now - now.i)
+            ≡ escape-line now.args.src.now now.args.repl.now);
+    loop-i-measure = λ now. length now.args.src - now.i;
+}

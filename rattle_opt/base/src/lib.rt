@@ -1,0 +1,101 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline Rattle model of `failwind.nvim` `utils.fix_stupid_treesitter_brace`
+//! line-level quote-aware `{` escaping state machine.
+
+#[total]
+pub fn copy_into_buf(src: &[u8], off: usize, len: usize, out: &mut [u8], pos: usize)
+    requires {
+        (off + len ≤ length src.now)
+        × (pos + len ≤ length out.old)
+    }
+    ensures len_eq { length out.new ≡ length out.old }
+    ensures take_eq {
+        take (pos + len) out.new ≡ take pos out.old ++ specs.slice-bytes src.now off len
+    }
+{
+    let mut k: usize = 0;
+    while k < len {
+        out[pos + k] = src[off + k];
+        k += 1;
+    }
+}
+
+#[total]
+pub fn escape_line_base(src: &[u8], repl: &[u8], out: &mut [u8]) -> usize
+    requires {
+        (1 ≤ length repl.now)
+        × (length src.now * length repl.now ≤ length out.old)
+    }
+    ensures len_eq { length out.new ≡ length out.old }
+    ensures cap_le { result ≤ length out.new }
+    ensures exact {
+        take result out.new ≡ specs.escape-line src.now repl.now
+    }
+{
+    let n = src.len();
+    let rlen = repl.len();
+    let mut i: usize = 0;
+    let mut pos: usize = 0;
+    let mut state: u8 = 0;
+
+    while i < n {
+        let b = src[i];
+        if state == 1 {
+            if b == 39 {
+                state = 0;
+                out[pos] = 39;
+                pos += 1;
+            } else if b == 123 {
+                copy_into_buf(repl, 0, rlen, out, pos);
+                pos += rlen;
+            } else {
+                out[pos] = b;
+                pos += 1;
+            }
+        } else if state == 2 {
+            if b == 34 {
+                state = 0;
+                out[pos] = 34;
+                pos += 1;
+            } else if b == 123 {
+                copy_into_buf(repl, 0, rlen, out, pos);
+                pos += rlen;
+            } else {
+                out[pos] = b;
+                pos += 1;
+            }
+        } else {
+            if b == 39 {
+                state = 1;
+            } else if b == 34 {
+                state = 2;
+            }
+            out[pos] = b;
+            pos += 1;
+        }
+        i += 1;
+    }
+    pos
+}
+
+#[test]
+fn test_escape_line_base_smoke() {
+    let src: [u8; 9] = [123, 39, 123, 39, 34, 123, 34, 123, 97]; // "{'{'\"{\"a" -> "{''...
+    let repl: [u8; 2] = [88, 89]; // "XY"
+    let mut out: [u8; 32] = [0; 32];
+    let n = escape_line_base(&src, &repl, &mut out);
+    assert!(n == 11);
+    assert!(out[0] == 123); // outside '{' unchanged
+    assert!(out[1] == 39);
+    assert!(out[2] == 88);  // inside single quotes '{' -> "XY"
+    assert!(out[3] == 89);
+    assert!(out[4] == 39);
+    assert!(out[5] == 34);
+    assert!(out[6] == 88);  // inside double quotes '{' -> "XY"
+    assert!(out[7] == 89);
+    assert!(out[8] == 34);
+    assert!(out[9] == 123); // outside '{' unchanged
+    assert!(out[10] == 97);
+}

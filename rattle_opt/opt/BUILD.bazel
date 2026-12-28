@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "failwind_opt",
+    deps = [
+        "//base:failwind_base",
+        "@rattle//library/std",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+rattle_test(
+    name = "failwind_opt_test",
+    size = "small",
+    crate = ":failwind_opt",
+)

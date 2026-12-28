@@ -1,0 +1,231 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, take, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_elements, take_next
+from Rattle.failwind_base.specs use escape-from, escape-line, next-state, slice-bytes, step-bytes
+from Rattle.failwind_opt.crate.needs use
+    escape_line_opt-loop-i-preserved-goal,
+    escape_line_opt-returns-then-not-has_lbrace-clause-exact-goal
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub elem-to-get-or : (xs : List ℕ) (i v d : ℕ) → get_elem? xs i ≡ Some v → get_or xs i d ≡ v
+elem-to-get-or xs i v d h =
+    let lt : i < length xs = at_bound xs i h in
+    grind only (get_elem?-eq-get_or xs d lt, h)
+
+pub at_drop_k : (xs : List ℕ) (off k : ℕ) → get_elem? (drop off xs) k ≡ get_elem? xs (off + k)
+at_drop_k xs zero k = ap (get_elem? xs) omega
+at_drop_k [] (suc o) k =
+    let s : suc o + k ≡ suc (o + k) = omega in
+    sym (ap (get_elem? []) s)
+at_drop_k (_ ∷ rest) (suc o) k =
+    let s : suc o + k ≡ suc (o + k) = omega in
+    at_drop_k rest o k ∙ sym (ap (get_elem? (_ ∷ rest)) s)
+
+pub slice-next : (xs : List ℕ) (off k v : ℕ) → get_elem? xs (off + k) ≡ Some v →
+    slice-bytes xs off (k + 1) ≡ slice-bytes xs off k ++ [ v ]
+slice-next xs off k v h =
+    let h_drop : get_elem? (drop off xs) k ≡ Some v = at_drop_k xs off k ∙ h in
+    take_next (drop off xs) k h_drop
+
+pub slice-full : (xs : List ℕ) → slice-bytes xs 0 (length xs) ≡ xs
+slice-full xs = same_elements (take (length xs) xs) xs λ k.
+    let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+    elim cases
+        [ inl lt ↦ at_take xs (length xs) k lt
+        | inr ge ↦
+            let l1 : length (take (length xs) xs) ≤ k = grind only (lengths, ge) in
+            get_elem?-eq-none (take (length xs) xs) l1 ∙ sym (get_elem?-eq-none xs ge)
+        ]
+
+pub slice-cons : (xs : List ℕ) (i rem : ℕ) → i + suc rem ≤ length xs →
+    slice-bytes xs i (suc rem) ≡ [ get_or xs i 0 ] ++ slice-bytes xs (suc i) rem
+slice-cons xs i rem hle =
+    same_elements (slice-bytes xs i (suc rem)) ([ get_or xs i 0 ] ++ slice-bytes xs (suc i) rem) (elim
+            [ zero ↦
+                let a1 = at_take (drop i xs) (suc rem) 0 omega in
+                let a2 = at_drop_k xs i 0 in
+                let lt : i < length xs = omega in
+                let ge = get_elem?-eq-get_or xs 0 lt in
+                a1 ∙ a2 ∙ ap (get_elem? xs) omega ∙ ge
+            | suc m ↦
+                let cases : (m < rem) ⊎ (rem ≤ m) = omega in
+                elim cases
+                    [ inl lt ↦
+                        let a1 = at_take (drop i xs) (suc rem) (suc m) omega in
+                        let a2 = at_drop_k xs i (suc m) in
+                        let a3 = at_take (drop (suc i) xs) rem m lt in
+                        let a4 = at_drop_k xs (suc i) m in
+                        a1 ∙ a2 ∙ ap (get_elem? xs) omega ∙ sym a4 ∙ sym a3
+                    | inr ge ↦
+                        let l1 : length (slice-bytes xs i (suc rem)) ≤ suc m = grind only (lengths, ge) in
+                        let l2 : length (slice-bytes xs (suc i) rem) ≤ m = grind only (lengths, ge) in
+                        get_elem?-eq-none (slice-bytes xs i (suc rem)) l1 ∙ sym (get_elem?-eq-none (slice-bytes xs (suc i) rem) l2)
+                    ]
+            ])
+
+pub escape-no-lbrace : (st : ℕ) (src repl : List ℕ) (i rem : ℕ) →
+    i + rem ≤ length src →
+    ((j : ℕ) → i ≤ j → j < i + rem → get_or src j 0 ≢ 123) →
+    escape-from st src repl i rem ≡ slice-bytes src i rem
+escape-no-lbrace _ _ _ _ zero _ _ = refl
+escape-no-lbrace st src repl i (suc rem) hle hno =
+    let hcur : get_or src i 0 ≢ 123 = hno i omega omega in
+    let hstep : step-bytes st (get_or src i 0) repl ≡ [ get_or src i 0 ] = grind only (hcur) in
+    let ih = escape-no-lbrace (next-state st (get_or src i 0)) src repl (suc i) rem omega (λ j lo hi. hno j omega omega) in
+    let hsc = slice-cons src i rem hle in
+    grind only (hstep, ih, hsc)
+
+pub escape-step : (st : ℕ) (src repl : List ℕ) (i : ℕ) → i < length src →
+    escape-from st src repl i (length src - i)
+    ≡ step-bytes st (get_or src i 0) repl
+      ++ escape-from (next-state st (get_or src i 0)) src repl (i + 1) (length src - (i + 1))
+escape-step st src repl i lt =
+    let rem_eq : length src - i ≡ suc (length src - (i + 1)) = omega in
+    let idx_eq : suc i ≡ i + 1 = omega in
+    ap (escape-from st src repl i) rem_eq
+        ∙ ap (λ j. step-bytes st (get_or src i 0) repl ++ escape-from (next-state st (get_or src i 0)) src repl j (length src - (i + 1))) idx_eq
+
+pub mul-step-opt : (pos cs i rlen : ℕ) →
+    1 ≤ rlen → cs ≤ i → pos + (i - cs) ≤ i * rlen →
+    (pos + ((i + 1) - cs) ≤ (i + 1) * rlen)
+    × (pos + (i - cs) + rlen ≤ (i + 1) * rlen)
+mul-step-opt pos cs i rlen hr hcs hp =
+    ( grind only (hr, hcs, hp)
+    , grind only (hcs, hp)
+    )
+
+pub ruleset default_tactic = (with_elements, with_lists, append-nil, append_assoc, slice-full)
+
+pub escape_line_opt-returns-then-not-has_lbrace-clause-exact {𝓁} : escape_line_opt-returns-then-not-has_lbrace-clause-exact-goal {𝓁}
+escape_line_opt-returns-then-not-has_lbrace-clause-exact known =
+    let hno = known.has_lbrace.ensures.none (grind only (known.if-not-has_lbrace.is)) in
+    let heq = escape-no-lbrace 0 known.args.src.now known.args.repl.now 0 (length known.args.src.now) omega
+        (λ j _ hi. hno j omega) in
+    let hsf = slice-full known.args.src.now in
+    grind (known.copy_into_buf.ensures.take_eq, known.len-n.ensures.value, heq, hsf)
+
+pub escape_line_opt-loop-i-preserved {𝓁} : escape_line_opt-loop-i-preserved-goal {𝓁}
+escape_line_opt-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lt : known.loop-i.i < length known.args.src.now = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let hb : get_or known.args.src.now known.loop-i.i 0 ≡ known.element-src.value =
+        elem-to-get-or known.args.src.now known.loop-i.i known.element-src.value 0 known.element-src.is in
+    let ev = escape-step known.loop-i.state known.args.src.now known.args.repl.now known.loop-i.i lt in
+    let m = mul-step-opt known.loop-i.pos known.loop-i.chunk_start known.loop-i.i (length known.args.repl.now)
+        known.requires.0 inv.0 inv.4 in
+    let hsf = slice-full known.args.repl.now in
+    let h_idx : known.loop-i.chunk_start + (known.loop-i.i - known.loop-i.chunk_start) ≡ known.loop-i.i = omega only inv.0 in
+    let h_elem_cs : get_elem? known.args.src.now (known.loop-i.chunk_start + (known.loop-i.i - known.loop-i.chunk_start)) ≡ Some known.element-src.value =
+        ap (get_elem? known.args.src.now) h_idx ∙ known.element-src.is in
+    let h_sl_ext : slice-bytes known.args.src.now known.loop-i.chunk_start ((known.loop-i.i + 1) - known.loop-i.chunk_start)
+        ≡ slice-bytes known.args.src.now known.loop-i.chunk_start (known.loop-i.i - known.loop-i.chunk_start) ++ [ known.element-src.value ] =
+        let e : (known.loop-i.i + 1) - known.loop-i.chunk_start ≡ (known.loop-i.i - known.loop-i.chunk_start) + 1 = omega only inv.0 in
+        ap (slice-bytes known.args.src.now known.loop-i.chunk_start) e
+            ∙ slice-next known.args.src.now known.loop-i.chunk_start (known.loop-i.i - known.loop-i.chunk_start) known.element-src.value h_elem_cs in
+    elim known.if-state-eq1.branch
+        [ inl w1 ↦
+            elim w1.if-b-eq39.branch
+                [ inl wb ↦
+                    ( grind only (inv.0, wb.chunk_start-is, w1.chunk_start-is, known.i.is)
+                    , omega
+                    , inl (grind only (wb.state-is, w1.state-is))
+                    , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                    , grind only (m.0, wb.pos-is, w1.pos-is, wb.chunk_start-is, w1.chunk_start-is, known.i.is)
+                    , grind only (inv.5, ev, hb, h_sl_ext, w1.if-state-eq1.is, wb.if-b-eq39.is, wb.out-is, w1.out-is, wb.pos-is, w1.pos-is, wb.chunk_start-is, w1.chunk_start-is, wb.state-is, w1.state-is, known.i.is, append_assoc)
+                    )
+                | inr wb ↦
+                    elim wb.if-b-eq123.branch
+                        [ inl wc ↦
+                            let hsub0 : (known.loop-i.i + 1) - (known.loop-i.i + 1) ≡ 0 = omega in
+                            ( grind only (wc.chunk_start.is, wc.chunk_start-is, wb.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , omega
+                            , inr (inl (grind only (w1.if-state-eq1.is, wb.state-is, w1.state-is)))
+                            , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.1, hsub0, known.len-rlen.ensures.value, wc.clen.is, wc.pos.is, wc.pos-2.is, wc.pos-is, wb.pos-is, w1.pos-is, wc.chunk_start.is, wc.chunk_start-is, wb.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , grind only (inv.5, ev, hb, hsf, hsub0, known.len-rlen.ensures.value, w1.if-state-eq1.is, wb.if-b-eq39.is, wc.if-b-eq123.is, wc.clen.is, wc.copy_into_buf-then-b-eq123.ensures.take_eq, wc.copy_into_buf-then-b-eq123-2.ensures.take_eq, wc.pos.is, wc.pos-2.is, wc.pos-is, wb.pos-is, w1.pos-is, wc.out-is, wb.out-is, w1.out-is, wc.chunk_start.is, wc.chunk_start-is, wb.chunk_start-is, w1.chunk_start-is, wb.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        | inr wc ↦
+                            ( grind only (inv.0, wc.chunk_start-is, wb.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , omega
+                            , inr (inl (grind only (w1.if-state-eq1.is, wb.state-is, w1.state-is)))
+                            , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.0, wc.pos-is, wb.pos-is, w1.pos-is, wc.chunk_start-is, wb.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , grind only (inv.5, ev, hb, h_sl_ext, w1.if-state-eq1.is, wb.if-b-eq39.is, wc.if-b-eq123.is, wc.out-is, wb.out-is, w1.out-is, wc.pos-is, wb.pos-is, w1.pos-is, wc.chunk_start-is, wb.chunk_start-is, w1.chunk_start-is, wb.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        ]
+                ]
+        | inr w1 ↦
+            elim w1.if-state-eq2.branch
+                [ inl w2 ↦
+                    elim w2.if-b-eq34.branch
+                        [ inl wb ↦
+                            ( grind only (inv.0, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , omega
+                            , inl (grind only (wb.state-is, w2.state-is, w1.state-is))
+                            , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.0, wb.pos-is, w2.pos-is, w1.pos-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , grind only (inv.5, ev, hb, h_sl_ext, w2.if-state-eq2.is, wb.if-b-eq34.is, wb.out-is, w2.out-is, w1.out-is, wb.pos-is, w2.pos-is, w1.pos-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        | inr wb ↦
+                            elim wb.if-b-eq123-else-b-eq34.branch
+                                [ inl wc ↦
+                                    let hsub0 : (known.loop-i.i + 1) - (known.loop-i.i + 1) ≡ 0 = omega in
+                                    ( grind only (wc.chunk_start.is, wc.chunk_start-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , omega
+                                    , inr (inr (grind only (w2.if-state-eq2.is, wb.state-is, w2.state-is, w1.state-is)))
+                                    , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.1, hsub0, known.len-rlen.ensures.value, wc.clen.is, wc.pos.is, wc.pos-2.is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, wc.chunk_start.is, wc.chunk_start-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , grind only (inv.5, ev, hb, hsf, hsub0, known.len-rlen.ensures.value, w2.if-state-eq2.is, wb.if-b-eq34.is, wc.if-b-eq123-else-b-eq34.is, wc.clen.is, wc.copy_into_buf-then-b-eq123-3.ensures.take_eq, wc.copy_into_buf-then-b-eq123-4.ensures.take_eq, wc.pos.is, wc.pos-2.is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, wc.out-is, wb.out-is, w2.out-is, w1.out-is, wc.chunk_start.is, wc.chunk_start-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                | inr wc ↦
+                                    ( grind only (inv.0, wc.chunk_start-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , omega
+                                    , inr (inr (grind only (w2.if-state-eq2.is, wb.state-is, w2.state-is, w1.state-is)))
+                                    , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.0, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, wc.chunk_start-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , grind only (inv.5, ev, hb, h_sl_ext, w2.if-state-eq2.is, wb.if-b-eq34.is, wc.if-b-eq123-else-b-eq34.is, wc.out-is, wb.out-is, w2.out-is, w1.out-is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, wc.chunk_start-is, wb.chunk_start-is, w2.chunk_start-is, w1.chunk_start-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                ]
+                        ]
+                | inr w2 ↦
+                    let hst0 : known.loop-i.state ≡ 0 =
+                        elim inv.2 [ inl z ↦ z | inr rest ↦ elim rest [ inl s1 ↦ absurd (w1.if-state-eq1.is s1) | inr s2 ↦ absurd (w2.if-state-eq2.is s2) ] ] in
+                    elim w2.if-b-eq39-else-state-eq2.branch
+                        [ inl wb ↦
+                            ( grind only (inv.0, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , omega
+                            , inr (inl (grind only (wb.state-is, w2.state-is, w1.state-is)))
+                            , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.0, w2.pos-is, w1.pos-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                            , grind only (inv.5, ev, hb, h_sl_ext, hst0, wb.if-b-eq39-else-state-eq2.is, w2.out-is, w1.out-is, w2.pos-is, w1.pos-is, w2.chunk_start-is, w1.chunk_start-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        | inr wb ↦
+                            elim wb.if-b-eq34-else-b-eq39.branch
+                                [ inl wc ↦
+                                    ( grind only (inv.0, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , omega
+                                    , inr (inr (grind only (wc.state-is, wb.state-is, w2.state-is, w1.state-is)))
+                                    , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.0, w2.pos-is, w1.pos-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , grind only (inv.5, ev, hb, h_sl_ext, hst0, wb.if-b-eq39-else-state-eq2.is, wc.if-b-eq34-else-b-eq39.is, w2.out-is, w1.out-is, w2.pos-is, w1.pos-is, w2.chunk_start-is, w1.chunk_start-is, wc.state-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                | inr wc ↦
+                                    ( grind only (inv.0, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , omega
+                                    , inl (grind only (hst0, wc.state-is, wb.state-is, w2.state-is, w1.state-is))
+                                    , grind only (inv.3, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.0, w2.pos-is, w1.pos-is, w2.chunk_start-is, w1.chunk_start-is, known.i.is)
+                                    , grind only (inv.5, ev, hb, h_sl_ext, hst0, wb.if-b-eq39-else-state-eq2.is, wc.if-b-eq34-else-b-eq39.is, w2.out-is, w1.out-is, w2.pos-is, w1.pos-is, w2.chunk_start-is, w1.chunk_start-is, wc.state-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                ]
+                        ]
+                ]
+        ]

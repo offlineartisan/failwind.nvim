@@ -1,0 +1,196 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, take, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_elements, take_next
+from Rattle.failwind_base.crate.needs use escape_line_base-loop-i-preserved-goal
+from Rattle.failwind_base.specs use escape-from, escape-line, next-state, slice-bytes, step-bytes
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub elem-to-get-or : (xs : List ℕ) (i v d : ℕ) → get_elem? xs i ≡ Some v → get_or xs i d ≡ v
+elem-to-get-or xs i v d h =
+    let lt : i < length xs = at_bound xs i h in
+    grind only (get_elem?-eq-get_or xs d lt, h)
+
+pub at_drop_k : (xs : List ℕ) (off k : ℕ) → get_elem? (drop off xs) k ≡ get_elem? xs (off + k)
+at_drop_k xs zero k = ap (get_elem? xs) omega
+at_drop_k [] (suc o) k =
+    let s : suc o + k ≡ suc (o + k) = omega in
+    sym (ap (get_elem? []) s)
+at_drop_k (_ ∷ rest) (suc o) k =
+    let s : suc o + k ≡ suc (o + k) = omega in
+    at_drop_k rest o k ∙ sym (ap (get_elem? (_ ∷ rest)) s)
+
+pub take-set-prefix : (ys : List ℕ) (idx val k : ℕ) → idx < length ys → k ≤ idx → take k (set ys idx val) ≡ take k ys
+take-set-prefix ys idx val zero _ _ = refl
+take-set-prefix ys idx val (suc k) h_idx le =
+    let ih : take k (set ys idx val) ≡ take k ys = take-set-prefix ys idx val k h_idx omega in
+    let lt : k < length ys = omega in
+    let e_set : get_elem? (set ys idx val) k ≡ get_elem? ys k = at_set_other ys idx k val (λ eq. omega) in
+    let elem : (x : ℕ) × (get_elem? ys k ≡ Some x) = has_some ys k lt in
+    let x = elem.0 in
+    let ex : get_elem? ys k ≡ Some x = elem.1 in
+    let ex_set : get_elem? (set ys idx val) k ≡ Some x = e_set ∙ ex in
+    let step : suc k ≡ k + 1 = omega in
+    ap (λ n. take n (set ys idx val)) step
+        ∙ take_next (set ys idx val) k ex_set
+        ∙ ap (λ a. a ++ [ x ]) ih
+        ∙ sym (take_next ys k ex)
+        ∙ sym (ap (λ n. take n ys) step)
+
+pub take-set-at : (xs : List ℕ) (p v : ℕ) → p < length xs → take (p + 1) (set xs p v) ≡ take p xs ++ [ v ]
+take-set-at xs p v h =
+    let h_elem : get_elem? (set xs p v) p ≡ Some v = at_set_same xs p v h in
+    let h_next : take (p + 1) (set xs p v) ≡ take p (set xs p v) ++ [ v ] =
+        take_next (set xs p v) p h_elem in
+    let h_pref : take p (set xs p v) ≡ take p xs =
+        take-set-prefix xs p v p h omega in
+    h_next ∙ ap (λ a. a ++ [ v ]) h_pref
+
+pub slice-next : (xs : List ℕ) (off k v : ℕ) → get_elem? xs (off + k) ≡ Some v →
+    take (k + 1) (drop off xs) ≡ take k (drop off xs) ++ [ v ]
+slice-next xs off k v h =
+    let h_drop : get_elem? (drop off xs) k ≡ Some v = at_drop_k xs off k ∙ h in
+    take_next (drop off xs) k h_drop
+
+pub slice-full : (xs : List ℕ) → slice-bytes xs 0 (length xs) ≡ xs
+slice-full xs = same_elements (take (length xs) xs) xs λ k.
+    let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+    elim cases
+        [ inl lt ↦ at_take xs (length xs) k lt
+        | inr ge ↦
+            let l1 : length (take (length xs) xs) ≤ k = grind only (lengths, ge) in
+            get_elem?-eq-none (take (length xs) xs) l1 ∙ sym (get_elem?-eq-none xs ge)
+        ]
+
+pub escape-step : (st : ℕ) (src repl : List ℕ) (i : ℕ) → i < length src →
+    escape-from st src repl i (length src - i)
+    ≡ step-bytes st (get_or src i 0) repl
+      ++ escape-from (next-state st (get_or src i 0)) src repl (i + 1) (length src - (i + 1))
+escape-step st src repl i lt =
+    let rem_eq : length src - i ≡ suc (length src - (i + 1)) = omega in
+    let idx_eq : suc i ≡ i + 1 = omega in
+    ap (escape-from st src repl i) rem_eq
+        ∙ ap (λ j. step-bytes st (get_or src i 0) repl ++ escape-from (next-state st (get_or src i 0)) src repl j (length src - (i + 1))) idx_eq
+
+pub mul-step-le : (pos i rlen n outlen : ℕ) →
+    1 ≤ rlen → i < n → pos ≤ i * rlen → n * rlen ≤ outlen →
+    (pos + rlen ≤ (i + 1) * rlen) × (pos + rlen ≤ outlen) × (pos + 1 ≤ (i + 1) * rlen) × (pos < outlen)
+mul-step-le pos i rlen n outlen hr hi hp hn =
+    ( grind only (hp)
+    , grind only (hp, hi, hn)
+    , grind only (hr, hp)
+    , grind only (hr, hp, hi, hn)
+    )
+
+pub ruleset default_tactic = (with_elements, with_lists, append-nil, append_assoc, take-set-at, slice-next, slice-full, mul-step-le)
+
+pub escape_line_base-loop-i-preserved {𝓁} : escape_line_base-loop-i-preserved-goal {𝓁}
+escape_line_base-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lt : known.loop-i.i < length known.args.src.now = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let hb : get_or known.args.src.now known.loop-i.i 0 ≡ known.element-src.value =
+        elem-to-get-or known.args.src.now known.loop-i.i known.element-src.value 0 known.element-src.is in
+    let ev = escape-step known.loop-i.state known.args.src.now known.args.repl.now known.loop-i.i lt in
+    let m = mul-step-le known.loop-i.pos known.loop-i.i (length known.args.repl.now) (length known.args.src.now) (length known.loop-i.out)
+        known.requires.0 lt inv.3 (grind only (known.requires.1, inv.2)) in
+    let h_sf = slice-full known.args.repl.now in
+    elim known.if-state-eq1.branch
+        [ inl w1 ↦
+            elim w1.if-b-eq39.branch
+                [ inl wb ↦
+                    let hts = take-set-at known.loop-i.out known.loop-i.pos 39 m.3 in
+                    ( omega
+                    , inl (grind only (wb.state-is, w1.state-is))
+                    , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                    , grind only (m.2, wb.pos.is, wb.pos-is, w1.pos-is, known.i.is)
+                    , grind only (inv.4, ev, hb, hts, w1.if-state-eq1.is, wb.if-b-eq39.is, wb.out-is, w1.out-is, wb.pos.is, wb.pos-is, w1.pos-is, wb.state-is, w1.state-is, known.i.is, append_assoc)
+                    )
+                | inr wb ↦
+                    elim wb.if-b-eq123.branch
+                        [ inl wc ↦
+                            ( omega
+                            , inr (inl (grind only (w1.if-state-eq1.is, wb.state-is, w1.state-is)))
+                            , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.0, known.len-rlen.ensures.value, wc.pos.is, wc.pos-is, wb.pos-is, w1.pos-is, known.i.is)
+                            , grind only (inv.4, ev, hb, h_sf, known.len-rlen.ensures.value, w1.if-state-eq1.is, wb.if-b-eq39.is, wc.if-b-eq123.is, wc.copy_into_buf.ensures.take_eq, wc.out-is, wb.out-is, w1.out-is, wc.pos.is, wc.pos-is, wb.pos-is, w1.pos-is, wb.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        | inr wc ↦
+                            let hts = take-set-at known.loop-i.out known.loop-i.pos known.element-src.value m.3 in
+                            ( omega
+                            , inr (inl (grind only (w1.if-state-eq1.is, wb.state-is, w1.state-is)))
+                            , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.2, wc.pos.is, wc.pos-is, wb.pos-is, w1.pos-is, known.i.is)
+                            , grind only (inv.4, ev, hb, hts, w1.if-state-eq1.is, wb.if-b-eq39.is, wc.if-b-eq123.is, wc.out-is, wb.out-is, w1.out-is, wc.pos.is, wc.pos-is, wb.pos-is, w1.pos-is, wb.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        ]
+                ]
+        | inr w1 ↦
+            elim w1.if-state-eq2.branch
+                [ inl w2 ↦
+                    elim w2.if-b-eq34.branch
+                        [ inl wb ↦
+                            let hts = take-set-at known.loop-i.out known.loop-i.pos 34 m.3 in
+                            ( omega
+                            , inl (grind only (wb.state-is, w2.state-is, w1.state-is))
+                            , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.2, wb.pos.is, wb.pos-is, w2.pos-is, w1.pos-is, known.i.is)
+                            , grind only (inv.4, ev, hb, hts, w2.if-state-eq2.is, wb.if-b-eq34.is, wb.out-is, w2.out-is, w1.out-is, wb.pos.is, wb.pos-is, w2.pos-is, w1.pos-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        | inr wb ↦
+                            elim wb.if-b-eq123-else-b-eq34.branch
+                                [ inl wc ↦
+                                    ( omega
+                                    , inr (inr (grind only (w2.if-state-eq2.is, wb.state-is, w2.state-is, w1.state-is)))
+                                    , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.0, known.len-rlen.ensures.value, wc.pos.is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, known.i.is)
+                                    , grind only (inv.4, ev, hb, h_sf, known.len-rlen.ensures.value, w2.if-state-eq2.is, wb.if-b-eq34.is, wc.if-b-eq123-else-b-eq34.is, wc.copy_into_buf-then-b-eq123.ensures.take_eq, wc.out-is, wb.out-is, w2.out-is, w1.out-is, wc.pos.is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                | inr wc ↦
+                                    let hts = take-set-at known.loop-i.out known.loop-i.pos known.element-src.value m.3 in
+                                    ( omega
+                                    , inr (inr (grind only (w2.if-state-eq2.is, wb.state-is, w2.state-is, w1.state-is)))
+                                    , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.2, wc.pos.is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, known.i.is)
+                                    , grind only (inv.4, ev, hb, hts, w2.if-state-eq2.is, wb.if-b-eq34.is, wc.if-b-eq123-else-b-eq34.is, wc.out-is, wb.out-is, w2.out-is, w1.out-is, wc.pos.is, wc.pos-is, wb.pos-is, w2.pos-is, w1.pos-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                ]
+                        ]
+                | inr w2 ↦
+                    let hst0 : known.loop-i.state ≡ 0 =
+                        elim inv.1 [ inl z ↦ z | inr rest ↦ elim rest [ inl s1 ↦ absurd (w1.if-state-eq1.is s1) | inr s2 ↦ absurd (w2.if-state-eq2.is s2) ] ] in
+                    let hts = take-set-at known.loop-i.out known.loop-i.pos known.element-src.value m.3 in
+                    elim w2.if-b-eq39-else-state-eq2.branch
+                        [ inl wb ↦
+                            ( omega
+                            , inr (inl (grind only (wb.state-is, w2.state-is, w1.state-is)))
+                            , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                            , grind only (m.2, w2.pos.is, w2.pos-is, w1.pos-is, known.i.is)
+                            , grind only (inv.4, ev, hb, hts, hst0, wb.if-b-eq39-else-state-eq2.is, w2.out-is, w1.out-is, w2.pos.is, w2.pos-is, w1.pos-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                            )
+                        | inr wb ↦
+                            elim wb.if-b-eq34-else-b-eq39.branch
+                                [ inl wc ↦
+                                    ( omega
+                                    , inr (inr (grind only (wc.state-is, wb.state-is, w2.state-is, w1.state-is)))
+                                    , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.2, w2.pos.is, w2.pos-is, w1.pos-is, known.i.is)
+                                    , grind only (inv.4, ev, hb, hts, hst0, wb.if-b-eq39-else-state-eq2.is, wc.if-b-eq34-else-b-eq39.is, w2.out-is, w1.out-is, w2.pos.is, w2.pos-is, w1.pos-is, wc.state-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                | inr wc ↦
+                                    ( omega
+                                    , inl (grind only (hst0, wc.state-is, wb.state-is, w2.state-is, w1.state-is))
+                                    , grind only (inv.2, known.if-state-eq1.out-keeps_length)
+                                    , grind only (m.2, w2.pos.is, w2.pos-is, w1.pos-is, known.i.is)
+                                    , grind only (inv.4, ev, hb, hts, hst0, wb.if-b-eq39-else-state-eq2.is, wc.if-b-eq34-else-b-eq39.is, w2.out-is, w1.out-is, w2.pos.is, w2.pos-is, w1.pos-is, wc.state-is, wb.state-is, w2.state-is, w1.state-is, known.i.is, append_assoc)
+                                    )
+                                ]
+                        ]
+                ]
+        ]
